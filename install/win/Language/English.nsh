@@ -10,6 +10,8 @@ ${LangFileString} SETUP_XCOM_FOLDER_SUBTITLE "Choose the folders where you have 
 ${LangFileString} SETUP_XCOM_FOLDER "${GAME_NAME} ${GAME_VERSION} requires a copy of one of the following X-COM games. You can skip this step if you're upgrading an existing installation.$\n$\nSetup will copy the required files from the following folders. To copy from a different folder, click ... and select another folder. Click Next to continue."
 ${LangFileString} SETUP_UFO_FOLDER "UFO: Enemy Unknown / X-COM: UFO Defense"
 ${LangFileString} SETUP_TFTD_FOLDER "X-COM: Terror From The Deep"
+${LangFileString} SETUP_BROWSE_UFO "Browse UFO"
+${LangFileString} SETUP_BROWSE_TFTD "Browse TFTD"
 
 ;--------------------------------
 ;Installer Sections
@@ -28,6 +30,8 @@ ${LangFileString} SETUP_UNDATA "Delete X-COM Data"
 ${LangFileString} SETUP_UNDATA_DESC "Deletes all ${GAME_NAME} install data, including X-COM resources. Recommended for a clean reinstall."
 ${LangFileString} SETUP_UNUSER "Delete User Data"
 ${LangFileString} SETUP_UNUSER_DESC "Deletes all ${GAME_NAME} user data, including mods, savegames, screenshots and options. Only use this for a complete wipe."
+${LangFileString} SETUP_UNUSER_PORTABLE "Delete Portable User Data"
+${LangFileString} SETUP_UNUSER_PORTABLE_DESC "Deletes only user data stored inside this installation. Shared OpenXcom saves in Documents are preserved."
 
 ;--------------------------------
 ;Shortcuts

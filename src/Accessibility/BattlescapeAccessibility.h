@@ -25,7 +25,6 @@ class BattlescapeAccessibility
 public:
 	enum Mode
 	{
-		MODE_EXPLORE,
 		MODE_MOVE,
 		MODE_TARGET
 	};
@@ -54,8 +53,8 @@ private:
 	std::string describePath(BattlescapeState *state, bool *canMove, int *cost) const;
 	void moveCursor(BattlescapeState *state, int dx, int dy, int dz, std::vector<std::string> &messages);
 	void syncCursorToSelected(BattlescapeState *state);
-	bool prepareTargetMode(BattlescapeState *state, std::vector<std::string> &messages);
-	bool prepareAction(BattlescapeState *state, BattleActionType type, std::vector<std::string> &messages);
+	bool prepareTargetMode(BattlescapeState *state, std::vector<std::string> &messages, class BattleItem *preferredWeapon = 0);
+	bool prepareAction(BattlescapeState *state, BattleActionType type, std::vector<std::string> &messages, class BattleItem *preferredWeapon = 0);
 	std::string actionName(BattlescapeState *state, BattleActionType type) const;
 	void cycleFireMode(BattlescapeState *state, std::vector<std::string> &messages);
 	void selectVisibleEnemy(BattlescapeState *state, int delta, std::vector<std::string> &messages);
@@ -65,6 +64,8 @@ private:
 	void setMode(BattlescapeState *state, Mode mode, std::vector<std::string> &messages);
 	void selectUnit(BattlescapeState *state, bool previous, std::vector<std::string> &messages);
 	void activateAtCursor(BattlescapeState *state, std::vector<std::string> &messages);
+	void openDoorAtCursor(BattlescapeState *state, std::vector<std::string> &messages);
+	void useMedikitAtCursor(BattlescapeState *state, BattleUnit *target, std::vector<std::string> &messages);
 	void useSecondaryAction(BattlescapeState *state, std::vector<std::string> &messages);
 
 public:

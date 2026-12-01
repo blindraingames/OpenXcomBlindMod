@@ -1086,13 +1086,14 @@ int BattleUnit::getMorale() const
 }
 
 /**
- * Returns whether this unit is a human XCOM soldier protected by god mode.
- * Original faction is used so mind control cannot protect aliens or remove
- * protection from XCOM soldiers.
+ * Returns whether this original XCOM unit is protected from damage.
+ * Phoenix protects soldiers and vehicles, while --god protects soldiers only.
+ * The original faction prevents mind control from protecting aliens.
  */
 bool BattleUnit::isGodProtected() const
 {
-	return Options::godMode && _originalFaction == FACTION_PLAYER && _geoscapeSoldier != 0;
+	return _originalFaction == FACTION_PLAYER &&
+		(Options::phoenixMode || (Options::godMode && _geoscapeSoldier != 0));
 }
 
 /**

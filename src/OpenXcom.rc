@@ -2,6 +2,7 @@
 //
 #include "resource.h"
 #include "version.h"
+#pragma code_page(65001)
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
@@ -74,14 +75,15 @@ BEGIN
     BEGIN
         BLOCK "000004b0"
         BEGIN
-            VALUE "CompanyName", "OpenXcom Developers"
-            VALUE "FileDescription", "OpenXcom"
+            VALUE "CompanyName", "Студия Слепой Дождь"
+            VALUE "FileDescription", "Blind XCom"
             VALUE "FileVersion", OPENXCOM_VERSION_LONG
             VALUE "InternalName", "OpenXcom.exe"
             VALUE "LegalCopyright", "Copyright 2010-2015 OpenXcom Developers"
             VALUE "OriginalFilename", "OpenXcom.exe"
-            VALUE "ProductName", "OpenXcom"
+            VALUE "ProductName", "Blind XCom"
             VALUE "ProductVersion", OPENXCOM_VERSION_LONG
+            VALUE "Comments", "https://blindraingames.ru"
         END
     END
     BLOCK "VarFileInfo"

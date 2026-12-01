@@ -109,7 +109,7 @@ int main(int argc, char *argv[])
 	if (!Options::init(argc, argv))
 		return EXIT_SUCCESS;
 	std::ostringstream title;
-	title << "OpenXcom " << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT;
+	title << "Blind XCom " << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT;
 	if (Options::verboseLogging)
 		Logger::reportingLevel() = LOG_VERBOSE;
 	Options::baseXResolution = Options::displayWidth;

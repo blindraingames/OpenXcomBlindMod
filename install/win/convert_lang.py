@@ -69,5 +69,9 @@ with open("language.nsh", "w", encoding="utf-8") as nshInclude:
     nshInclude.write('!insertmacro MUI_LANGUAGE "English"\n')
     nshInclude.write('!insertmacro LANGFILE_INCLUDE "Language\\English.nsh"\n')
     for lang in langs:
+        if lang == "Russian":
+            nshInclude.write('!ifdef BLINDXCOM_BUILD\n')
         nshInclude.write(f'!insertmacro MUI_LANGUAGE "{lang}"\n')
         nshInclude.write(f'!insertmacro LANGFILE_INCLUDE "Language\\{lang}.nsh"\n')
+        if lang == "Russian":
+            nshInclude.write('!endif\n')

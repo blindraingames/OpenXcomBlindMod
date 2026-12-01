@@ -391,6 +391,11 @@ void loadArgs(int argc, char *argv[])
 				godMode = true;
 				continue;
 			}
+			if (argname == "console")
+			{
+				consoleMode = true;
+				continue;
+			}
 			if (argc > i + 1)
 			{
 				++i; // we'll be consuming the next argument too
@@ -472,7 +477,7 @@ bool showHelp(int argc, char *argv[])
 			else
 				argname = arg.substr(1, arg.length()-1);
 			std::transform(argname.begin(), argname.end(), argname.begin(), ::tolower);
-			if (argname == "accessibility" || argname == "no-accessibility" || argname == "god")
+			if (argname == "accessibility" || argname == "no-accessibility" || argname == "god" || argname == "console")
 			{
 				continue;
 			}

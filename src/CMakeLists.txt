@@ -217,6 +217,7 @@ set ( interface_src
 )
 
 set ( menu_src
+	Menu/DeveloperConsoleState.cpp
   Menu/AbandonGameState.cpp
   Menu/ConfirmLoadState.cpp
   Menu/CutsceneState.cpp
@@ -444,6 +445,10 @@ if ( WIN32 )
   set ( openxcom_icon OpenXcom.rc )
 endif ()
 
+if ( NOT DEV_BUILD )
+  list ( REMOVE_ITEM menu_src Menu/TestState.cpp )
+endif ()
+
 set ( openxcom_src ${root_src} ${accessibility_src} ${basescape_src} ${battlescape_src} ${engine_src} ${geoscape_src} ${interface_src} ${menu_src} ${mod_src} ${savegame_src} ${ufopedia_src} )
 
 set ( install_dest RUNTIME )
@@ -493,6 +498,9 @@ if ( FORCE_INSTALL_DATA_TO_BIN )
 endif ()
 
 add_executable ( openxcom  ${application_type} ${openxcom_src} ${openxcom_icon} )
+if ( DEV_BUILD )
+  target_compile_definitions ( openxcom PRIVATE BLINDXCOM_DEVELOPMENT_BUILD )
+endif ()
 install ( TARGETS openxcom ${install_dest} DESTINATION ${CMAKE_INSTALL_BINDIR} )
 # Extra link flags for Windows. They need to be set before the SDL/YAML link flags, otherwise you will get strange link errors ('Undefined reference to WinMain@16')
 if ( WIN32 )

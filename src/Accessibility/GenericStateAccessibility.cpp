@@ -16,6 +16,9 @@
 #include "../Battlescape/MedikitState.h"
 #include "../Battlescape/MedikitView.h"
 #include "../Battlescape/PrimeGrenadeState.h"
+#include "../Ufopaedia/ArticleState.h"
+#include "../Ufopaedia/UfopaediaStartState.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -88,6 +91,32 @@ std::string GenericStateAccessibility::getTitle(State *state) const
 std::string GenericStateAccessibility::getSummary(State *state) const
 {
 	const std::string title = getTitle(state);
+	if (dynamic_cast<ArticleState*>(state))
+	{
+		std::string result = title;
+		const std::vector<AccessibleNode> nodes = getNodes(state);
+		for (std::vector<AccessibleNode>::const_iterator i = nodes.begin(); i != nodes.end(); ++i)
+		{
+			if (i->role == ACCESSIBLE_BUTTON) continue;
+			if (TextList *list = dynamic_cast<TextList*>(i->control))
+			{
+				for (size_t row = 0; row < list->getTexts(); ++row)
+				{
+					std::string cells;
+					for (size_t col = 0; col < list->getColumnCount(row); ++col)
+					{
+						const std::string cell = AccessibilityText::clean(list->getCellText(row, col));
+						if (cell.empty()) continue;
+						if (!cells.empty()) cells += ", ";
+						cells += cell;
+					}
+					if (!cells.empty()) result += ". " + cells;
+				}
+			}
+			else if (!i->name.empty()) result += ". " + i->name;
+		}
+		return result;
+	}
 	const size_t count = getNodes(state).size();
 	std::ostringstream result;
 	if (!title.empty()) result << title << ". ";
@@ -99,6 +128,8 @@ std::vector<AccessibleNode> GenericStateAccessibility::getNodes(State *state) co
 {
 	std::vector<AccessibleNode> result;
 	if (!state) return result;
+	const bool article = dynamic_cast<ArticleState*>(state) != 0;
+	bool titleSeen = false;
 	const std::vector<Surface*> &surfaces = state->getSurfaces();
 	for (std::vector<Surface*>::const_iterator i = surfaces.begin(); i != surfaces.end(); ++i)
 	{
@@ -141,8 +172,22 @@ std::vector<AccessibleNode> GenericStateAccessibility::getNodes(State *state) co
 		{
 			node.role = ACCESSIBLE_BUTTON;
 			node.name = button->getText();
+			if (article && node.name == "<<") node.name = state->tr("STR_ACCESSIBILITY_UFOPAEDIA_PREVIOUS_ARTICLE");
+			if (article && node.name == ">>") node.name = state->tr("STR_ACCESSIBILITY_UFOPAEDIA_NEXT_ARTICLE");
 			node.selected = button->isPressed();
 			if (node.selected) node.state = state->tr("STR_ACCESSIBILITY_SELECTED");
+		}
+		else if (article && dynamic_cast<Text*>(surface))
+		{
+			const std::string text = AccessibilityText::clean(static_cast<Text*>(surface)->getText());
+			if (text.empty()) continue;
+			if (!titleSeen)
+			{
+				titleSeen = true;
+				continue;
+			}
+			node.role = ACCESSIBLE_UNKNOWN;
+			node.name = text;
 		}
 		else if (ComboBox *combo = dynamic_cast<ComboBox*>(surface))
 		{
@@ -167,14 +212,17 @@ std::vector<AccessibleNode> GenericStateAccessibility::getNodes(State *state) co
 		else if (TextList *list = dynamic_cast<TextList*>(surface))
 		{
 			node.role = ACCESSIBLE_LIST;
-			node.name = findLabel(state, surface);
+			node.name = article ? std::string(state->tr("STR_ACCESSIBILITY_UFOPAEDIA_DETAILS")) : findLabel(state, surface);
 			if (node.name.empty()) node.name = state->tr("STR_ACCESSIBILITY_ITEMS_LIST");
 			node.value = describeListRow(state, list);
 		}
 		else if (ArrowButton *arrow = dynamic_cast<ArrowButton*>(surface))
 		{
-			node.role = ACCESSIBLE_SPIN_BUTTON;
-			node.name = findLabel(state, surface);
+			const bool categories = dynamic_cast<UfopaediaStartState*>(state) != 0;
+			node.role = categories ? ACCESSIBLE_BUTTON : ACCESSIBLE_SPIN_BUTTON;
+			node.name = categories ? std::string(state->tr(arrow->getShape() == ARROW_BIG_UP ? "STR_ACCESSIBILITY_UFOPAEDIA_SCROLL_UP" : "STR_ACCESSIBILITY_UFOPAEDIA_SCROLL_DOWN")) : findLabel(state, surface);
+			if (!categories)
+			{
 			switch (arrow->getShape())
 			{
 			case ARROW_BIG_UP:
@@ -184,6 +232,7 @@ std::vector<AccessibleNode> GenericStateAccessibility::getNodes(State *state) co
 			case ARROW_SMALL_DOWN:
 			case ARROW_SMALL_LEFT: node.value = state->tr("STR_ACCESSIBILITY_DECREASE"); break;
 			default: node.value = state->tr("STR_ACCESSIBILITY_CHANGE"); break;
+			}
 			}
 		}
 		else
@@ -209,6 +258,20 @@ std::vector<AccessibleNode> GenericStateAccessibility::getNodes(State *state) co
 		default: break;
 		}
 		result.push_back(node);
+	}
+	if (article)
+	{
+		// The common article buttons are added first by the game. Read the
+		// article content before moving to its navigation buttons.
+		std::stable_sort(result.begin(), result.end(), [](const AccessibleNode &left, const AccessibleNode &right)
+		{
+			const bool leftButton = left.role == ACCESSIBLE_BUTTON;
+			const bool rightButton = right.role == ACCESSIBLE_BUTTON;
+			if (leftButton != rightButton) return !leftButton;
+			if (leftButton) return false;
+			if (left.control->getY() != right.control->getY()) return left.control->getY() < right.control->getY();
+			return left.control->getX() < right.control->getX();
+		});
 	}
 	return result;
 }

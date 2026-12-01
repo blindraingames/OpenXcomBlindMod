@@ -20,6 +20,10 @@
 #include "../Interface/ComboBox.h"
 #include "../Interface/Slider.h"
 #include "../Interface/ArrowButton.h"
+#include "../Interface/Text.h"
+#include "../Ufopaedia/ArticleState.h"
+#include "../Ufopaedia/UfopaediaStartState.h"
+#include "../Menu/DeveloperConsoleState.h"
 #include <SDL.h>
 
 namespace OpenXcom
@@ -28,7 +32,7 @@ namespace OpenXcom
 namespace
 {
 	const size_t HISTORY_LIMIT = 25;
-	const char *BRAND_MESSAGE = u8"Blind XCom v1.0a \u0440\u0430\u0437\u0440\u0430\u0431\u043e\u0442\u0430\u043d\u043e \u0441\u0442\u0443\u0434\u0438\u0435\u0439 \"\u0421\u043b\u0435\u043f\u043e\u0439 \u0414\u043e\u0436\u0434\u044c \u043d\u0430 \u0431\u0430\u0437\u0435 Open XCom\".";
+	const char *BRAND_MESSAGE = u8"Blind XCom v1.0b разработано студией \"Слепой Дождь\" на базе OpenXcom. blindraingames.ru.";
 }
 
 AccessibilityManager::AccessibilityManager() : _basescape(0), _battlescape(0), _geoscape(0), _inventory(0), _scanner(0), _unitInfo(0), _state(0), _editing(0), _enabled(false), _brandAnnounced(false), _screenAnnounced(false)
@@ -149,6 +153,15 @@ void AccessibilityManager::update(State *state)
 {
 	if (!_enabled || !state) return;
 	if (_state != state) onStateActivated(state);
+	if (dynamic_cast<DeveloperConsoleState*>(state))
+	{
+		if (!_screenAnnounced)
+		{
+			announce(state->tr("STR_CONSOLE_OPEN"), true);
+			_screenAnnounced = true;
+		}
+		return;
+	}
 	if (InventoryState *inventory = dynamic_cast<InventoryState*>(state))
 	{
 		if (!_inventory) _inventory = new InventoryAccessibility();
@@ -271,6 +284,19 @@ void AccessibilityManager::update(State *state)
 		return;
 	}
 	if (_screenAnnounced) return;
+	if (dynamic_cast<ArticleState*>(state))
+	{
+		_screenSummary = _adapter.getSummary(state);
+		if (!_brandAnnounced)
+		{
+			announce(BRAND_MESSAGE, true);
+			_brandAnnounced = true;
+			announce(_screenSummary, false);
+		}
+		else announce(_screenSummary, true);
+		_screenAnnounced = true;
+		return;
+	}
 
 	InteractiveSurface *preferred = _focus.current() ? _focus.current()->control : 0;
 	rebuildNodes(preferred);
@@ -306,6 +332,22 @@ void AccessibilityManager::activateCurrent(Action *)
 	AccessibleNode *node = _focus.current();
 	if (!node || !node->control || !_state) return;
 	InteractiveSurface *control = node->control;
+	if (dynamic_cast<ArticleState*>(_state) &&
+		(dynamic_cast<Text*>(control) || dynamic_cast<TextList*>(control)))
+	{
+		announceNode(node);
+		return;
+	}
+	if (UfopaediaStartState *categories = dynamic_cast<UfopaediaStartState*>(_state))
+	{
+		if (ArrowButton *arrow = dynamic_cast<ArrowButton*>(control))
+		{
+			categories->accessibilityScroll(arrow->getShape() == ARROW_BIG_UP ? -1 : 1);
+			rebuildNodes(control);
+			announceNode(_focus.current());
+			return;
+		}
+	}
 	if (TextEdit *edit = dynamic_cast<TextEdit*>(control))
 	{
 		_editing = edit;

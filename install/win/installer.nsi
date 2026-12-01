@@ -25,9 +25,37 @@
 ;--------------------------------
 ;Defines
 
-	!define GAME_NAME "OpenXcom"
-	!define GAME_VERSION "1.0"
-	!define GAME_AUTHOR "OpenXcom Developers"
+	!ifdef BLINDXCOM_BUILD
+		!ifndef BLINDXCOM_PAYLOAD
+			!error "BLINDXCOM_PAYLOAD must point to the prepared Win32 release"
+		!endif
+		!ifndef BLINDXCOM_OUTPUT
+			!error "BLINDXCOM_OUTPUT must name the installer executable"
+		!endif
+		!ifndef BLINDXCOM_VERSION
+			!error "BLINDXCOM_VERSION must match src/version.h"
+		!endif
+		!ifndef BLINDXCOM_VERSION_NUMBER
+			!error "BLINDXCOM_VERSION_NUMBER must match src/version.h"
+		!endif
+		!define GAME_NAME "Blind XCom"
+		!define GAME_VERSION "${BLINDXCOM_VERSION}"
+		!define GAME_VERSION_NUMERIC "${BLINDXCOM_VERSION_NUMBER}"
+		!define GAME_AUTHOR "Студия Слепой Дождь"
+		!define GAME_SITE "https://blindraingames.ru"
+		!define GAME_EXE "openxcom.exe"
+		!define GAME_README "readme.md"
+		!define GAME_README_SHORTCUT "README.txt"
+	!else
+		!define GAME_NAME "OpenXcom"
+		!define GAME_VERSION "1.0"
+		!define GAME_VERSION_NUMERIC "1.0.0.0"
+		!define GAME_AUTHOR "OpenXcom Developers"
+		!define GAME_SITE "https://openxcom.org"
+		!define GAME_EXE "OpenXcom.exe"
+		!define GAME_README "README.txt"
+		!define GAME_README_SHORTCUT "README.txt"
+	!endif
 	!include "version.nsh"
 
 ;--------------------------------
@@ -35,10 +63,14 @@
 
 	;Name and file
 	Name "${GAME_NAME} ${GAME_VERSION}${GAME_VERSION_GIT}"
+!ifdef BLINDXCOM_BUILD
+	OutFile "${BLINDXCOM_OUTPUT}"
+!else
 !ifdef NSIS_WIN32_MAKENSIS
 	OutFile "openxcom-v${GAME_VERSION}-win.exe"
 !else
 	OutFile "openxcom_git_master_${GAME_DATE_GIT}.exe"
+!endif
 !endif
 
 	;Default installation folder
@@ -118,7 +150,7 @@
 	!insertmacro MUI_UNPAGE_INSTFILES
 	
 Function RunAsUser
-	ShellExecAsUser::ShellExecAsUser "open" "$INSTDIR\OpenXcom.exe"
+	ShellExecAsUser::ShellExecAsUser "open" "$INSTDIR\${GAME_EXE}"
 FunctionEnd
 
 Function XcomFolder
@@ -138,22 +170,38 @@ Function XcomFolder
 	${NSD_CreateLabel} 0 -67u 100% 10u $(SETUP_UFO_FOLDER)
 	Pop $XLabelDirUFO
 
+!ifdef BLINDXCOM_BUILD
+	${NSD_CreateDirRequest} 0 -56u 70% 12u $UFO_DIR
+!else
 	${NSD_CreateDirRequest} 0 -56u 95% 12u $UFO_DIR
+!endif
 	Pop $XDirUFO
 	${NSD_OnChange} $XDirUFO XcomFolderOnChange
 
+!ifdef BLINDXCOM_BUILD
+	${NSD_CreateBrowseButton} 72% -56u 28% 12u $(SETUP_BROWSE_UFO)
+!else
 	${NSD_CreateBrowseButton} -14u -56u 14u 12u "..."
+!endif
 	Pop $XBrowseUFO
 	${NSD_OnClick} $XBrowseUFO XcomFolderOnBrowse
 
 	${NSD_CreateLabel} 0 -31u 95% 10u $(SETUP_TFTD_FOLDER)
 	Pop $XLabelDirTFTD
 
+!ifdef BLINDXCOM_BUILD
+	${NSD_CreateDirRequest} 0 -20u 70% 12u $TFTD_DIR
+!else
 	${NSD_CreateDirRequest} 0 -20u 95% 12u $TFTD_DIR
+!endif
 	Pop $XDirTFTD
 	${NSD_OnChange} $XDirTFTD XcomFolderOnChange
 
+!ifdef BLINDXCOM_BUILD
+	${NSD_CreateBrowseButton} 72% -20u 28% 12u $(SETUP_BROWSE_TFTD)
+!else
 	${NSD_CreateBrowseButton} -14u -20u 14u 12u "..."
+!endif
 	Pop $XBrowseTFTD
 	${NSD_OnClick} $XBrowseTFTD XcomFolderOnBrowse
 
@@ -224,6 +272,13 @@ Section "$(SETUP_GAME)" SecMain
 
 	SetOutPath "$INSTDIR"
 
+!ifdef BLINDXCOM_BUILD
+	File "${BLINDXCOM_PAYLOAD}\${GAME_EXE}"
+	; Keep every runtime dependency next to the executable, including Tolk,
+	; the NVDA controller client and SAAPI32. The release payload contains
+	; only the Win32 release DLLs, not the debug yaml-cppd library.
+	File "${BLINDXCOM_PAYLOAD}\*.dll"
+!else
 !ifdef NSIS_WIN32_MAKENSIS
 ${If} ${RunningX64}
 	File "..\..\bin\x64\Release\OpenXcom.exe"
@@ -235,9 +290,17 @@ ${EndIf}
 !else
 	File "..\..\bin\openxcom.exe"
 !endif
-	File "..\..\LICENSE.txt"
 	File "..\..\CHANGELOG.txt"
+!endif
+	File "..\..\LICENSE.txt"
+!ifdef BLINDXCOM_BUILD
+	File "${BLINDXCOM_PAYLOAD}\${GAME_README}"
+	; A plain-text copy makes the Start Menu guide open in Notepad even if
+	; Windows has no application associated with Markdown files.
+	File /oname=README.txt "${BLINDXCOM_PAYLOAD}\${GAME_README}"
+!else
 	File /oname=README.txt "..\..\README.md"
+!endif
 
 	;Copy UFO files
 	SetOutPath "$INSTDIR\UFO"
@@ -299,8 +362,13 @@ ${EndIf}
 
 	SetOutPath "$INSTDIR"
 
+!ifdef BLINDXCOM_BUILD
+	File /r "${BLINDXCOM_PAYLOAD}\common"
+	File /r "${BLINDXCOM_PAYLOAD}\standard"
+!else
 	File /r "..\..\bin\common"
 	File /r "..\..\bin\standard"
+!endif
 
 ${If} $PortableMode == ${SF_SELECTED}
 	CreateDirectory "$INSTDIR\user"
@@ -311,12 +379,12 @@ ${EndIf}
 
 	;Write the uninstall keys for Windows
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "DisplayName" "${GAME_NAME} ${GAME_VERSION}"
-	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "DisplayIcon" '"$INSTDIR\OpenXcom.exe",0'
-	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "DisplayVersion" "${GAME_VERSION}.0.0"
+	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "DisplayIcon" '"$INSTDIR\${GAME_EXE}",0'
+	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "DisplayVersion" "${GAME_VERSION}"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "InstallLocation" "$INSTDIR"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "Publisher" "${GAME_AUTHOR}"
 	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "URLInfoAbout" "https://openxcom.org"
+	WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "URLInfoAbout" "${GAME_SITE}"
 	WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "NoModify" 1
 	WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GAME_NAME}" "NoRepair" 1
 
@@ -329,9 +397,11 @@ ${EndIf}
 	!insertmacro MUI_STARTMENU_WRITE_BEGIN Application
 
 		CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
-		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${GAME_NAME}.lnk" "$INSTDIR\OpenXcom.exe"
+		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${GAME_NAME}.lnk" "$INSTDIR\${GAME_EXE}"
+!ifndef BLINDXCOM_BUILD
 		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\$(SETUP_SHORTCUT_CHANGELOG).lnk" "$INSTDIR\CHANGELOG.txt"
-		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\$(SETUP_SHORTCUT_README).lnk" "$INSTDIR\README.txt"
+!endif
+		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\$(SETUP_SHORTCUT_README).lnk" "$INSTDIR\${GAME_README_SHORTCUT}"
 ${If} $PortableMode == ${SF_SELECTED}
 		CreateShortCut "$SMPROGRAMS\$StartMenuFolder\$(SETUP_SHORTCUT_USER).lnk" "$INSTDIR\user"
 ${Else}
@@ -353,7 +423,7 @@ Section /o "$(SETUP_DESKTOP)" SecDesktop
 
 	SetOutPath "$INSTDIR"
 
-	CreateShortCut "$DESKTOP\${GAME_NAME}.lnk" "$INSTDIR\OpenXcom.exe"
+	CreateShortCut "$DESKTOP\${GAME_NAME}.lnk" "$INSTDIR\${GAME_EXE}"
 
 SectionEnd
 
@@ -394,7 +464,11 @@ Function PreDirectory
 	
 !ifdef NSIS_WIN32_MAKENSIS
 ${If} ${RunningX64}
+	!ifndef BLINDXCOM_BUILD
 	StrCpy $INSTDIR "$PROGRAMFILES64\${GAME_NAME}"
+	!else
+	StrCpy $INSTDIR "$PROGRAMFILES32\${GAME_NAME}"
+	!endif
 ${Else}
 	StrCpy $INSTDIR "$PROGRAMFILES32\${GAME_NAME}"
 ${EndIf}
@@ -562,16 +636,22 @@ Section "un.$(SETUP_UNDATA)" UnData
 	RMDir /r "$INSTDIR\UFO"
 SectionEnd
 
+!ifdef BLINDXCOM_BUILD
+Section /o "un.$(SETUP_UNUSER_PORTABLE)" UnUser
+!else
 Section /o "un.$(SETUP_UNUSER)" UnUser
+!endif
 	RMDir /r "$INSTDIR\user"
+!ifndef BLINDXCOM_BUILD
 	RMDir /r "$DOCUMENTS\OpenXcom"
+!endif
 SectionEnd
 
 Section "-un.Main"
 
 	SetOutPath "$TEMP"
 
-	Delete "$INSTDIR\OpenXcom.exe"
+	Delete "$INSTDIR\${GAME_EXE}"
 	Delete "$INSTDIR\*.dll"
 	Delete "$INSTDIR\*.txt"
 	Delete "$INSTDIR\*.md"
@@ -600,16 +680,24 @@ SectionEnd
 	;Assign language strings to sections
 	!insertmacro MUI_UNFUNCTION_DESCRIPTION_BEGIN
 		!insertmacro MUI_DESCRIPTION_TEXT ${UnData} $(SETUP_UNDATA_DESC)
+!ifdef BLINDXCOM_BUILD
+		!insertmacro MUI_DESCRIPTION_TEXT ${UnUser} $(SETUP_UNUSER_PORTABLE_DESC)
+!else
 		!insertmacro MUI_DESCRIPTION_TEXT ${UnUser} $(SETUP_UNUSER_DESC)
+!endif
 	!insertmacro MUI_UNFUNCTION_DESCRIPTION_END
 
 ;--------------------------------
 ;Version Information
 
-	VIProductVersion "${GAME_VERSION}.0.0"
+	VIProductVersion "${GAME_VERSION_NUMERIC}"
 	VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${GAME_NAME} Installer"
-	VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${GAME_VERSION}.0.0"
 	VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "${GAME_AUTHOR}"
+	VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${GAME_VERSION}"
+	VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${GAME_VERSION}"
+!ifdef BLINDXCOM_BUILD
+	VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright 2026 ${GAME_AUTHOR}"
+!else
 	VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright 2010-2016 ${GAME_AUTHOR}"
+!endif
 	VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "${GAME_NAME} Installer"
-	VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${GAME_VERSION}.0.0"

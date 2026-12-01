@@ -39,8 +39,12 @@
 #include "CrossPlatform.h"
 #include "FileMap.h"
 #include "Unicode.h"
+#ifdef BLINDXCOM_DEVELOPMENT_BUILD
 #include "../Menu/TestState.h"
+#endif
 #include "../Accessibility/AccessibilityManager.h"
+#include "../Menu/DeveloperConsoleState.h"
+#include "../Menu/MainMenuState.h"
 
 namespace OpenXcom
 {
@@ -258,6 +262,24 @@ void Game::run()
 					// Go on, feed the event to others
 				default:
 					Action action = Action(&_event, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
+					if (Options::consoleMode && _event.type == SDL_KEYDOWN && DeveloperConsoleState::isToggleKey(_event.key.keysym))
+					{
+						if (dynamic_cast<DeveloperConsoleState*>(_states.back()))
+						{
+							popState();
+							_accessibility->announce(_states.back()->tr("STR_CONSOLE_CLOSED"), true);
+						}
+						else if (_save && !dynamic_cast<MainMenuState*>(_states.back()))
+						{
+							pushState(new DeveloperConsoleState());
+						}
+						break;
+					}
+					if (dynamic_cast<DeveloperConsoleState*>(_states.back()))
+					{
+						_states.back()->handle(&action);
+						break;
+					}
 					_screen->handle(&action);
 					_cursor->handle(&action);
 					_fpsCounter->handle(&action);
@@ -271,12 +293,15 @@ void Game::run()
 						}
 						else if (Options::debug)
 						{
+#ifdef BLINDXCOM_DEVELOPMENT_BUILD
 							if (action.getDetails()->key.keysym.sym == SDLK_t && (SDL_GetModState() & KMOD_CTRL) != 0)
 							{
 								setState(new TestState);
 							}
+							else
+#endif
 							// "ctrl-u" debug UI
-							else if (action.getDetails()->key.keysym.sym == SDLK_u && (SDL_GetModState() & KMOD_CTRL) != 0)
+							if (action.getDetails()->key.keysym.sym == SDLK_u && (SDL_GetModState() & KMOD_CTRL) != 0)
 							{
 								Options::debugUi = !Options::debugUi;
 								_states.back()->redrawText();
@@ -436,6 +461,11 @@ Cursor *Game::getCursor() const
 FpsCounter *Game::getFpsCounter() const
 {
 	return _fpsCounter;
+}
+
+AccessibilityManager *Game::getAccessibility() const
+{
+	return _accessibility;
 }
 
 /**

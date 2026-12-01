@@ -56,6 +56,9 @@ Thumbs.db
 [Rr]elease*/
 [Tt]est[Rr]esults/
 obj/accessibility-*/
+obj/console-win32/
+obj/release-*/
+obj/BlindXCom-v*/
 _UpgradeReport_Files/
 _ReSharper.*/
 *.ipch

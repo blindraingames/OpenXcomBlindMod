@@ -115,6 +115,12 @@ namespace OpenXcom
 		delete _timerScroll;
 	}
 
+	void UfopaediaStartState::accessibilityScroll(int direction)
+	{
+		_scroll = direction < 0 ? -1 : 1;
+		scroll();
+	}
+
 	/**
 	 * Run timers.
 	 */

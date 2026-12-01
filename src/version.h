@@ -18,8 +18,8 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #define OPENXCOM_VERSION_ENGINE ""
-#define OPENXCOM_VERSION_SHORT "1.0"
-#define OPENXCOM_VERSION_LONG "1.0.0.0"
+#define OPENXCOM_VERSION_SHORT "1.0b"
+#define OPENXCOM_VERSION_LONG "1.0b"
 #define OPENXCOM_VERSION_NUMBER 1,0,0,0
 
 #ifdef GIT_BUILD

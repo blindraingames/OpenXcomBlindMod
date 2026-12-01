@@ -41,6 +41,7 @@ namespace OpenXcom
 	public:
 		UfopaediaStartState();
 		virtual ~UfopaediaStartState();
+		void accessibilityScroll(int direction);
 
 	protected:
 		static const size_t CAT_MIN_BUTTONS;

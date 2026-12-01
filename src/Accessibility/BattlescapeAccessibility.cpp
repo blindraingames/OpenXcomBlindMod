@@ -4,7 +4,9 @@
 #include "../Battlescape/BattlescapeState.h"
 #include "../Battlescape/Camera.h"
 #include "../Battlescape/Map.h"
+#include "../Battlescape/MedikitState.h"
 #include "../Battlescape/Pathfinding.h"
+#include "../Battlescape/TileEngine.h"
 #include "../Engine/Action.h"
 #include "../Engine/Game.h"
 #include "../Engine/Language.h"
@@ -43,15 +45,55 @@ namespace
 	{
 		return tile != 0 && tile->isDiscovered(2);
 	}
+
+	bool isDoor(MapData *data)
+	{
+		return data && (data->isDoor() || data->isUFODoor());
+	}
+
+	bool isClosedDoor(Tile *tile, TilePart part)
+	{
+		return tile && isDoor(tile->getMapData(part)) && !tile->isUfoDoorOpen(part);
+	}
+
+	bool hasDoor(Tile *tile)
+	{
+		return isClosedDoor(tile, O_WESTWALL) || isClosedDoor(tile, O_NORTHWALL) ||
+			isClosedDoor(tile, O_OBJECT) || isClosedDoor(tile, O_FLOOR);
+	}
+
+	BattleItem *findFirearm(BattleUnit *unit, bool requireAmmo)
+	{
+		if (!unit) return 0;
+		const std::string hands[3] = {unit->getActiveHand(), "STR_RIGHT_HAND", "STR_LEFT_HAND"};
+		for (int i = 0; i < 3; ++i)
+		{
+			BattleItem *item = unit->getItem(hands[i]);
+			if (item && item->getRules()->getBattleType() == BT_FIREARM &&
+				(!requireAmmo || !item->needsAmmo() ||
+				(item->getAmmoItem() && item->getAmmoItem()->getAmmoQuantity() > 0))) return item;
+		}
+		return 0;
+	}
+
+	BattleUnit *unconsciousAllyAt(SavedBattleGame *save, const Position &position)
+	{
+		for (std::vector<BattleUnit*>::const_iterator i = save->getUnits()->begin(); i != save->getUnits()->end(); ++i)
+		{
+			if (*i && (*i)->getPosition() == position && (*i)->getStatus() == STATUS_UNCONSCIOUS &&
+				(*i)->getOriginalFaction() == FACTION_PLAYER && (*i)->isWoundable()) return *i;
+		}
+		return 0;
+	}
 }
 
-BattlescapeAccessibility::BattlescapeAccessibility() : _mode(MODE_EXPLORE), _cursor(0, 0, 0), _initialized(false), _targetAction(BA_SNAPSHOT), _visibleEnemyIndex(-1), _visibleObjectIndex(-1), _doorIndex(-1), _lastTurn(-1), _lastSide(-1), _lastPsiAttackResult(0)
+BattlescapeAccessibility::BattlescapeAccessibility() : _mode(MODE_MOVE), _cursor(0, 0, 0), _initialized(false), _targetAction(BA_SNAPSHOT), _visibleEnemyIndex(-1), _visibleObjectIndex(-1), _doorIndex(-1), _lastTurn(-1), _lastSide(-1), _lastPsiAttackResult(0)
 {
 }
 
 void BattlescapeAccessibility::reset()
 {
-	_mode = MODE_EXPLORE;
+	_mode = MODE_MOVE;
 	_cursor = Position(0, 0, 0);
 	_initialized = false;
 	_targetAction = BA_SNAPSHOT;
@@ -74,9 +116,8 @@ std::string BattlescapeAccessibility::modeName(BattlescapeState *state) const
 		return text(state, "STR_ACCESSIBILITY_MODE_MOVE");
 	case MODE_TARGET:
 		return text(state, "STR_ACCESSIBILITY_MODE_TARGET");
-	case MODE_EXPLORE:
 	default:
-		return text(state, "STR_ACCESSIBILITY_MODE_EXPLORE");
+		return text(state, "STR_ACCESSIBILITY_MODE_MOVE");
 	}
 }
 
@@ -204,7 +245,7 @@ std::string BattlescapeAccessibility::describePath(BattlescapeState *state, bool
 	BattleUnit *unit = save->getSelectedUnit();
 	Tile *destination = save->getTile(_cursor);
 	if (!unit) return text(state, "STR_ACCESSIBILITY_NO_SELECTED_SOLDIER");
-	if (!isDiscovered(destination)) return text(state, "STR_ACCESSIBILITY_PATH_UNEXPLORED");
+	if (!destination) return text(state, "STR_ACCESSIBILITY_NO_PATH");
 	if (unit->getPosition() == _cursor) return text(state, "STR_ACCESSIBILITY_ALREADY_THERE");
 
 	Pathfinding *pathfinding = state->getBattleGame()->getPathfinding();
@@ -215,23 +256,8 @@ std::string BattlescapeAccessibility::describePath(BattlescapeState *state, bool
 		return text(state, "STR_ACCESSIBILITY_NO_PATH");
 	}
 
-	bool crossesUnexplored = false;
-	Position pathPosition = unit->getPosition();
-	const std::vector<int> &path = pathfinding->getPath();
-	for (std::vector<int>::const_reverse_iterator i = path.rbegin(); i != path.rend(); ++i)
-	{
-		Position vector;
-		Pathfinding::directionToVector(*i, &vector);
-		pathPosition += vector;
-		if (!isDiscovered(save->getTile(pathPosition)))
-		{
-			crossesUnexplored = true;
-			break;
-		}
-	}
 	*cost = pathfinding->getTotalTUCost();
 	pathfinding->abortPath();
-	if (crossesUnexplored) return text(state, "STR_ACCESSIBILITY_PATH_UNEXPLORED");
 	if (*cost > unit->getTimeUnits())
 	{
 		return state->tr("STR_ACCESSIBILITY_PATH_TOO_EXPENSIVE").arg(*cost).arg(unit->getTimeUnits());
@@ -250,6 +276,12 @@ std::string BattlescapeAccessibility::describeTile(BattlescapeState *state, bool
 	if (!tile || !tile->isDiscovered(2))
 	{
 		appendSentence(result, text(state, "STR_ACCESSIBILITY_UNEXPLORED_TILE"));
+		if (includePath)
+		{
+			bool canMove = false;
+			int cost = 0;
+			appendSentence(result, describePath(state, &canMove, &cost));
+		}
 		return result.str();
 	}
 
@@ -291,9 +323,27 @@ std::string BattlescapeAccessibility::describeTile(BattlescapeState *state, bool
 
 	if (includePath)
 	{
-		bool canMove = false;
-		int cost = 0;
-		appendSentence(result, describePath(state, &canMove, &cost));
+		BattleUnit *selected = save->getSelectedUnit();
+		BattleUnit *occupant = tile->getUnit();
+		if (!occupant || occupant == selected) occupant = unconsciousAllyAt(save, _cursor);
+		if (occupant && selected && occupant != selected && tile->getVisible() > 0 &&
+			(occupant->getVisible() || (occupant->getStatus() == STATUS_UNCONSCIOUS && occupant->getOriginalFaction() == FACTION_PLAYER)))
+		{
+			appendSentence(result, text(state, (occupant->getFaction() == FACTION_PLAYER ||
+				(occupant->getStatus() == STATUS_UNCONSCIOUS && occupant->getOriginalFaction() == FACTION_PLAYER)) ?
+				"STR_ACCESSIBILITY_CONTEXT_MEDIKIT" : (occupant->getFaction() == FACTION_HOSTILE ?
+				"STR_ACCESSIBILITY_CONTEXT_ATTACK" : "STR_ACCESSIBILITY_CONTEXT_NEUTRAL")));
+		}
+		else if (hasDoor(tile))
+		{
+			appendSentence(result, text(state, "STR_ACCESSIBILITY_CONTEXT_DOOR"));
+		}
+		else
+		{
+			bool canMove = false;
+			int cost = 0;
+			appendSentence(result, describePath(state, &canMove, &cost));
+		}
 	}
 	return result.str();
 }
@@ -315,15 +365,20 @@ void BattlescapeAccessibility::moveCursor(BattlescapeState *state, int dx, int d
 	messages.push_back(describeTile(state, _mode == MODE_MOVE));
 }
 
-bool BattlescapeAccessibility::prepareTargetMode(BattlescapeState *state, std::vector<std::string> &messages)
+bool BattlescapeAccessibility::prepareTargetMode(BattlescapeState *state, std::vector<std::string> &messages, BattleItem *preferredWeapon)
 {
 	BattleUnit *unit = state->getBattleGame()->getSave()->getSelectedUnit();
-	BattleItem *weapon = unit ? unit->getItem(unit->getActiveHand()) : 0;
-	if (!weapon || weapon->getRules()->getBattleType() != BT_FIREARM) weapon = unit ? unit->getItem("STR_RIGHT_HAND") : 0;
-	if (!weapon || weapon->getRules()->getBattleType() != BT_FIREARM) weapon = unit ? unit->getItem("STR_LEFT_HAND") : 0;
+	BattleItem *weapon = preferredWeapon ? preferredWeapon : findFirearm(unit, false);
+	if (!weapon)
+	{
+		messages.push_back(text(state, "STR_ACCESSIBILITY_NO_FIREARM"));
+		return false;
+	}
 	if (weapon)
 	{
 		RuleItem *rules = weapon->getRules();
+		if (_targetAction != BA_SNAPSHOT && _targetAction != BA_AIMEDSHOT && _targetAction != BA_AUTOSHOT)
+			_targetAction = BA_SNAPSHOT;
 		if ((_targetAction == BA_SNAPSHOT && rules->getAccuracySnap() == 0) ||
 			(_targetAction == BA_AIMEDSHOT && rules->getAccuracyAimed() == 0) ||
 			(_targetAction == BA_AUTOSHOT && rules->getAccuracyAuto() == 0))
@@ -333,7 +388,7 @@ bool BattlescapeAccessibility::prepareTargetMode(BattlescapeState *state, std::v
 			else if (rules->getAccuracyAuto() != 0) _targetAction = BA_AUTOSHOT;
 		}
 	}
-	return prepareAction(state, _targetAction, messages);
+	return prepareAction(state, _targetAction, messages, weapon);
 }
 
 std::string BattlescapeAccessibility::actionName(BattlescapeState *state, BattleActionType type) const
@@ -352,7 +407,7 @@ std::string BattlescapeAccessibility::actionName(BattlescapeState *state, Battle
 	}
 }
 
-bool BattlescapeAccessibility::prepareAction(BattlescapeState *state, BattleActionType type, std::vector<std::string> &messages)
+bool BattlescapeAccessibility::prepareAction(BattlescapeState *state, BattleActionType type, std::vector<std::string> &messages, BattleItem *preferredWeapon)
 {
 	BattlescapeGame *battle = state->getBattleGame();
 	SavedBattleGame *save = battle->getSave();
@@ -368,17 +423,17 @@ bool BattlescapeAccessibility::prepareAction(BattlescapeState *state, BattleActi
 		return false;
 	}
 
-	BattleItem *weapon = 0;
-	if (type == BA_PANIC || type == BA_MINDCONTROL)
+	BattleItem *weapon = preferredWeapon;
+	if (!weapon && (type == BA_PANIC || type == BA_MINDCONTROL))
 	{
 		weapon = unit->getSpecialWeapon(BT_PSIAMP);
 	}
-	else if (type == BA_HIT)
+	else if (!weapon && type == BA_HIT)
 	{
 		weapon = unit->getItem(unit->getActiveHand());
 		if (!weapon || weapon->getRules()->getTUMelee() == 0) weapon = unit->getMeleeWeapon();
 	}
-	else
+	else if (!weapon)
 	{
 		weapon = unit->getItem(unit->getActiveHand());
 		if (!weapon) weapon = unit->getItem("STR_RIGHT_HAND");
@@ -448,9 +503,7 @@ bool BattlescapeAccessibility::prepareAction(BattlescapeState *state, BattleActi
 void BattlescapeAccessibility::cycleFireMode(BattlescapeState *state, std::vector<std::string> &messages)
 {
 	BattleUnit *unit = state->getBattleGame()->getSave()->getSelectedUnit();
-	BattleItem *weapon = unit ? unit->getItem(unit->getActiveHand()) : 0;
-	if (!weapon || weapon->getRules()->getBattleType() != BT_FIREARM) weapon = unit ? unit->getItem("STR_RIGHT_HAND") : 0;
-	if (!weapon || weapon->getRules()->getBattleType() != BT_FIREARM) weapon = unit ? unit->getItem("STR_LEFT_HAND") : 0;
+	BattleItem *weapon = findFirearm(unit, false);
 	if (!weapon)
 	{
 		messages.push_back(text(state, "STR_ACCESSIBILITY_NO_FIREARM"));
@@ -467,7 +520,7 @@ void BattlescapeAccessibility::cycleFireMode(BattlescapeState *state, std::vecto
 	}
 	std::vector<BattleActionType>::iterator current = std::find(modes.begin(), modes.end(), _targetAction);
 	_targetAction = current == modes.end() || ++current == modes.end() ? modes.front() : *current;
-	prepareAction(state, _targetAction, messages);
+	prepareAction(state, _targetAction, messages, weapon);
 }
 
 void BattlescapeAccessibility::selectVisibleEnemy(BattlescapeState *state, int delta, std::vector<std::string> &messages)
@@ -643,21 +696,167 @@ void BattlescapeAccessibility::selectUnit(BattlescapeState *state, bool previous
 	}
 	if (previous) state->selectPreviousPlayerUnit(true);
 	else state->selectNextPlayerUnit(true, false);
-	_mode = MODE_EXPLORE;
+	_mode = MODE_MOVE;
 	syncCursorToSelected(state);
 	BattleUnit *unit = state->getBattleGame()->getSave()->getSelectedUnit();
 	messages.push_back(describeUnit(state, unit, false));
-	messages.push_back(describeTile(state, false));
+	messages.push_back(describeTile(state, true));
+}
+
+void BattlescapeAccessibility::openDoorAtCursor(BattlescapeState *state, std::vector<std::string> &messages)
+{
+	BattlescapeGame *battle = state->getBattleGame();
+	BattleUnit *unit = battle->getSave()->getSelectedUnit();
+	Tile *tile = battle->getSave()->getTile(_cursor);
+	if (!unit || !hasDoor(tile)) return;
+	const Position origin = unit->getPosition();
+	Position target = _cursor;
+	bool adjacent = false;
+	TilePart directPart = O_FLOOR;
+	bool directDoor = false;
+	if (isClosedDoor(tile, O_WESTWALL) && origin.y == _cursor.y && origin.z == _cursor.z &&
+		(origin.x == _cursor.x || origin.x == _cursor.x - 1))
+	{
+		if (origin.x == _cursor.x) target.x--;
+		adjacent = true;
+	}
+	else if (isClosedDoor(tile, O_NORTHWALL) && origin.x == _cursor.x && origin.z == _cursor.z &&
+		(origin.y == _cursor.y || origin.y == _cursor.y - 1))
+	{
+		if (origin.y == _cursor.y) target.y--;
+		adjacent = true;
+	}
+	else if ((isClosedDoor(tile, O_OBJECT) || isClosedDoor(tile, O_FLOOR)) &&
+		origin.z == _cursor.z &&
+		std::abs(origin.x - _cursor.x) <= 1 && std::abs(origin.y - _cursor.y) <= 1)
+	{
+		adjacent = true;
+		directDoor = true;
+		directPart = isClosedDoor(tile, O_OBJECT) ? O_OBJECT : O_FLOOR;
+	}
+	if (!adjacent)
+	{
+		messages.push_back(text(state, "STR_ACCESSIBILITY_DOOR_OUT_OF_RANGE"));
+		return;
+	}
+	battle->cancelAllActions();
+	if (directDoor)
+	{
+		const int cost = tile->getMapData(directPart)->getTUCost(unit->getMovementType());
+		if (!battle->checkReservedTU(unit, cost, true) || unit->getTimeUnits() < cost)
+		{
+			messages.push_back(text(state, "STR_NOT_ENOUGH_TIME_UNITS"));
+			return;
+		}
+		const int opened = tile->openDoor(directPart, unit, battle->getReservedAction());
+		if (opened == 4)
+		{
+			messages.push_back(text(state, "STR_NOT_ENOUGH_TIME_UNITS"));
+			return;
+		}
+		if (opened == 0 || opened == 1)
+		{
+			unit->spendTimeUnits(cost);
+			battle->getTileEngine()->recalculateFOV();
+			messages.push_back(text(state, "STR_ACCESSIBILITY_DOOR_OPENING"));
+			return;
+		}
+		if (opened == 3)
+		{
+			messages.push_back(text(state, "STR_ACCESSIBILITY_DOOR_OPENING"));
+			return;
+		}
+		messages.push_back(text(state, "STR_ACCESSIBILITY_DOOR_NOT_OPENED"));
+		return;
+	}
+	battle->secondaryAction(target);
+	messages.push_back(text(state, "STR_ACCESSIBILITY_DOOR_OPENING"));
+}
+
+void BattlescapeAccessibility::useMedikitAtCursor(BattlescapeState *state, BattleUnit *target, std::vector<std::string> &messages)
+{
+	BattlescapeGame *battle = state->getBattleGame();
+	SavedBattleGame *save = battle->getSave();
+	BattleUnit *unit = save->getSelectedUnit();
+	if (!unit || !target || !target->isWoundable())
+	{
+		messages.push_back(text(state, "STR_ACCESSIBILITY_CANNOT_HEAL"));
+		return;
+	}
+	BattleItem *kit = 0;
+	BattleItem *hand = unit->getItem(unit->getActiveHand());
+	if (hand && hand->getRules()->getBattleType() == BT_MEDIKIT) kit = hand;
+	if (!kit)
+	{
+		hand = unit->getItem("STR_RIGHT_HAND");
+		if (hand && hand->getRules()->getBattleType() == BT_MEDIKIT) kit = hand;
+	}
+	if (!kit)
+	{
+		hand = unit->getItem("STR_LEFT_HAND");
+		if (hand && hand->getRules()->getBattleType() == BT_MEDIKIT) kit = hand;
+	}
+	if (!kit)
+	{
+		for (std::vector<BattleItem*>::const_iterator i = unit->getInventory()->begin(); i != unit->getInventory()->end(); ++i)
+		{
+			if (*i && (*i)->getRules()->getBattleType() == BT_MEDIKIT)
+			{
+				kit = *i;
+				break;
+			}
+		}
+	}
+	if (!kit)
+	{
+		messages.push_back(text(state, "STR_ACCESSIBILITY_NO_MEDIKIT"));
+		return;
+	}
+	const std::string usable = save->getItemUsable(kit);
+	if (!usable.empty())
+	{
+		messages.push_back(text(state, usable));
+		return;
+	}
+	if (unit->getOriginalFaction() == FACTION_PLAYER &&
+		!state->getGame()->getSavedGame()->isResearched(kit->getRules()->getRequirements()))
+	{
+		messages.push_back(text(state, "STR_UNABLE_TO_USE_ALIEN_ARTIFACT_UNTIL_RESEARCHED"));
+		return;
+	}
+	const Position origin = unit->getPosition();
+	if (origin != target->getPosition())
+	{
+		int direction = -1;
+		Pathfinding::vectorToDirection(target->getPosition() - origin, direction);
+		if (direction < 0 || direction > 7 || !save->getTileEngine()->validMeleeRange(unit, target, direction))
+		{
+			messages.push_back(text(state, "STR_ACCESSIBILITY_MEDIKIT_OUT_OF_RANGE"));
+			return;
+		}
+	}
+	const int tu = unit->getActionTUs(BA_USE, kit);
+	if (tu > unit->getTimeUnits())
+	{
+		messages.push_back(text(state, "STR_NOT_ENOUGH_TIME_UNITS"));
+		return;
+	}
+	battle->cancelAllActions();
+	BattleAction *action = battle->getCurrentAction();
+	action->actor = unit;
+	action->weapon = kit;
+	action->type = BA_USE;
+	action->TU = tu;
+	action->target = target->getPosition();
+	action->targeting = false;
+	action->result.clear();
+	state->getGame()->pushState(new MedikitState(target, action));
+	messages.push_back(state->tr("STR_ACCESSIBILITY_MEDIKIT_OPENING").arg(target->getName(state->getGame()->getLanguage(), false)));
 }
 
 void BattlescapeAccessibility::activateAtCursor(BattlescapeState *state, std::vector<std::string> &messages)
 {
 	BattlescapeGame *battle = state->getBattleGame();
-	if (_mode == MODE_EXPLORE)
-	{
-		messages.push_back(describeTile(state, false));
-		return;
-	}
 	if (!state->allowButtons() || battle->isBusy())
 	{
 		messages.push_back(text(state, "STR_ACCESSIBILITY_ACTION_IN_PROGRESS"));
@@ -665,6 +864,57 @@ void BattlescapeAccessibility::activateAtCursor(BattlescapeState *state, std::ve
 	}
 	if (_mode == MODE_MOVE)
 	{
+		SavedBattleGame *save = battle->getSave();
+		BattleUnit *unit = save->getSelectedUnit();
+		if (!unit)
+		{
+			messages.push_back(text(state, "STR_ACCESSIBILITY_NO_SELECTED_SOLDIER"));
+			return;
+		}
+		Tile *tile = save->getTile(_cursor);
+		BattleUnit *target = tile ? tile->getUnit() : 0;
+		if (!target || target == unit) target = unconsciousAllyAt(save, _cursor);
+		if (target && target != unit && tile->getVisible() > 0 &&
+			(target->getVisible() || (target->getStatus() == STATUS_UNCONSCIOUS && target->getOriginalFaction() == FACTION_PLAYER)))
+		{
+			if (target->getFaction() == FACTION_PLAYER ||
+				(target->getStatus() == STATUS_UNCONSCIOUS && target->getOriginalFaction() == FACTION_PLAYER))
+			{
+				useMedikitAtCursor(state, target, messages);
+				return;
+			}
+			if (target->getFaction() != FACTION_HOSTILE)
+			{
+				messages.push_back(text(state, "STR_ACCESSIBILITY_CONTEXT_NEUTRAL"));
+				return;
+			}
+			BattleItem *firearm = findFirearm(unit, true);
+			if (firearm)
+			{
+				if (!prepareTargetMode(state, messages, firearm)) return;
+			}
+			else
+			{
+				BattleItem *melee = unit->getMeleeWeapon();
+				int direction = -1;
+				Pathfinding::vectorToDirection(target->getPosition() - unit->getPosition(), direction);
+				if (!melee || direction < 0 || direction > 7 || !save->getTileEngine()->validMeleeRange(unit, target, direction))
+				{
+					messages.push_back(text(state, findFirearm(unit, false) ? "STR_NO_AMMUNITION_LOADED" : "STR_ACCESSIBILITY_NO_ATTACK"));
+					return;
+				}
+				if (!prepareAction(state, BA_HIT, messages, melee)) return;
+			}
+			activateAtCursor(state, messages);
+			_mode = MODE_MOVE;
+			return;
+		}
+		if (isDiscovered(tile) && hasDoor(tile))
+		{
+			openDoorAtCursor(state, messages);
+			return;
+		}
+		if (battle->getCurrentAction()->targeting) battle->cancelAllActions();
 		bool canMove = false;
 		int cost = 0;
 		std::string path = describePath(state, &canMove, &cost);
@@ -696,6 +946,22 @@ void BattlescapeAccessibility::activateAtCursor(BattlescapeState *state, std::ve
 	{
 		messages.push_back(text(state, "STR_ACCESSIBILITY_TARGET_NOT_VISIBLE"));
 		return;
+	}
+	if (!current->actor || !current->weapon)
+	{
+		messages.push_back(text(state, "STR_ACCESSIBILITY_ACTION_NOT_AVAILABLE"));
+		return;
+	}
+	if (type != BA_LAUNCH)
+	{
+		// Targeting may stay active after another action has spent time units.
+		// Validate the cost again before the queued attack is announced.
+		current->TU = current->actor->getActionTUs(type, current->weapon);
+		if (current->TU > current->actor->getTimeUnits())
+		{
+			messages.push_back(text(state, "STR_NOT_ENOUGH_TIME_UNITS"));
+			return;
+		}
 	}
 	battle->primaryAction(_cursor);
 	if (type == BA_LAUNCH)
@@ -772,7 +1038,7 @@ void BattlescapeAccessibility::activate(BattlescapeState *state, std::vector<std
 	}
 	else
 	{
-		_mode = MODE_EXPLORE;
+		_mode = MODE_MOVE;
 	}
 	syncCursorToSelected(state);
 	SavedBattleGame *save = state->getBattleGame()->getSave();
@@ -795,7 +1061,7 @@ void BattlescapeAccessibility::activate(BattlescapeState *state, std::vector<std
 	messages.push_back(text(state, "STR_ACCESSIBILITY_BATTLESCAPE"));
 	messages.push_back(modeName(state));
 	messages.push_back(describeUnit(state, state->getBattleGame()->getSave()->getSelectedUnit(), false));
-	messages.push_back(describeTile(state, false));
+	messages.push_back(describeTile(state, _mode == MODE_MOVE));
 }
 
 void BattlescapeAccessibility::update(BattlescapeState *state, std::vector<std::string> &messages)
@@ -902,8 +1168,21 @@ bool BattlescapeAccessibility::handle(Action *action, BattlescapeState *state, s
 		BattleAction *current = state->getBattleGame()->getCurrentAction();
 		if (current->type == BA_LAUNCH && current->targeting && !current->waypoints.empty())
 		{
-			state->btnLaunchClick(action);
-			messages.push_back(text(state, "STR_ACCESSIBILITY_LAUNCH_STARTED"));
+			if (!current->actor || !current->weapon)
+			{
+				messages.push_back(text(state, "STR_ACCESSIBILITY_ACTION_NOT_AVAILABLE"));
+			}
+			else
+			{
+				current->TU = current->actor->getActionTUs(current->type, current->weapon);
+				if (current->TU > current->actor->getTimeUnits())
+					messages.push_back(text(state, "STR_NOT_ENOUGH_TIME_UNITS"));
+				else
+				{
+					state->btnLaunchClick(action);
+					messages.push_back(text(state, "STR_ACCESSIBILITY_LAUNCH_STARTED"));
+				}
+			}
 		}
 		else
 		{
@@ -999,11 +1278,6 @@ bool BattlescapeAccessibility::handle(Action *action, BattlescapeState *state, s
 		messages.push_back(text(state, key == SDLK_PAGEUP ? "STR_ACCESSIBILITY_MOVE_UP_REQUESTED" : "STR_ACCESSIBILITY_MOVE_DOWN_REQUESTED"));
 		return true;
 	}
-	if (command && key == SDLK_e)
-	{
-		setMode(state, MODE_EXPLORE, messages);
-		return true;
-	}
 	if (command && key == SDLK_m)
 	{
 		setMode(state, MODE_MOVE, messages);
@@ -1097,7 +1371,7 @@ bool BattlescapeAccessibility::handle(Action *action, BattlescapeState *state, s
 	}
 	if (key == SDLK_SPACE)
 	{
-		Mode next = _mode == MODE_EXPLORE ? MODE_MOVE : (_mode == MODE_MOVE ? MODE_TARGET : MODE_EXPLORE);
+		Mode next = _mode == MODE_MOVE ? MODE_TARGET : MODE_MOVE;
 		setMode(state, next, messages);
 		return true;
 	}
@@ -1106,9 +1380,9 @@ bool BattlescapeAccessibility::handle(Action *action, BattlescapeState *state, s
 		activateAtCursor(state, messages);
 		return true;
 	}
-	if (key == SDLK_ESCAPE && _mode != MODE_EXPLORE)
+	if (key == SDLK_ESCAPE && _mode == MODE_TARGET)
 	{
-		setMode(state, MODE_EXPLORE, messages);
+		setMode(state, MODE_MOVE, messages);
 		return true;
 	}
 	return false;
